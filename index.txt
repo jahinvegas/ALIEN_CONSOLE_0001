@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>JAHINVEGAS — Alien Console Player</title>
+
+  <!--PROJECT: ALIEN_CONSOLE_0001
+    ============================================
+    JAHINVEGAS ALIEN CONSOLE (Single-file version)
+    ============================================
+
+    WHAT THIS DOES
+    --------------
+    • Embeds a YouTube *playlist* in an "alien tech" console.
+    • Custom "rune" controls (play / pause / next / prev / mute / vol / seek).
+    • Live gauges & meters driven by the YouTube IFrame Player API.
+    • Animated "oscilloscope" & blinking status lights for alien vibes.
+    • "Talking" console: on actions/events it speaks via Web Speech API.
+    • Live clock + tooltips with plain English labels (accessibility).
+
+    HOW TO USE
+    ----------
+    1) Replace PLAYLIST_ID_HERE inside the YT URL below with your 
+	playlist ID.
+       Example: https://www.youtube.com/playlist?list=PLxxxx -> ID is 
+	the value after list=
+    2) Save as alien-console.html and open in your browser.
+    3) Click the glowing rune buttons; hover for English tooltips.
+    4) If speech doesn't play, click once anywhere (browser user-gesture 	requirement).
+
+    DESIGN NOTES
+    ------------
+    • Everything is contained in this file (HTML+CSS+JS).
+    • No external libs (except YouTube IFrame API).
+    • Runic text = Unicode shapes so it looks alien, but we keep ARIA 	labels + tooltips.
+
+    TWEAKABLE VARIABLES (search for :root)
+    --------------------------------------
+    • Accent colors, glow strength, grid sizes, animation speeds.
+
+  -->
+
+  <style>
+    :root{
+      --bg: #05060b;
+      --panel: #0b0f1a;
+      --glass: rgba(15, 25, 55, 0.45);
+      --line: #1ef2ff;
+      --accent: #9a58ff;
+      --hot: #ff4dd2;
+      --good: #4dff9a;
+      --warn: #ffd24d;
+      --txt: #cde7ff;
+      --muted: #8aa0b4;
+      --glow-1: 0 0 1.2rem #1ef2ff, inset 0 0 1.2rem #1ef2ff33;
+      --glow-2: 0 0 1.2rem #9a58ff, inset 0 0 1.2rem #9a58ff33;
+      --radius: 18px;
+    }
+
+    /* Reset-ish */
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family: system-ui, Segoe UI, Roboto, Arial, sans-serif;
+      background:
+        radial-gradient(1200px 600px at 10% 0%, #0c0f24 0%, transparent 60%),
+        radial-gradient(1400px 800px at 90% 10%, #1a0d2e 0%, transparent 60%),
+        linear-gradient(160deg, #05060b 0%, #02030a 100%);
+      color:var(--txt);
+      overflow-x:hidden;
+    }
+
+    /* Animated stars background */
+    .stars, .stars:after{
+      content:"";
+      position:fixed; inset:0; z-index:-2;
+      background:
+        radial-gradient(1px 1px at 20% 30%, #8ad7ff88 50%, transparent 51%) repeat,
+        radial-gradient(1px 1px at 70% 80%, #9a58ff88 50%, transparent 51%) repeat,
+        radial-gradient(1px 1px at 40% 60%, #4dff9a88 50%, transparent 51%) repeat;
+      background-size: 3px 3px, 2px 2px, 1.5px 1.5px;
+      animation: drift 120s linear infinite;
+    }
+    .stars:after{ filter: blur(1px); opacity:.7; animation-duration: 160s; }
+    @keyframes drift{ to { background-position: 2000px 0, -1600px 0, 1200px 0; } }
+
+    header, footer{
+      position:relative;
+      display:flex; align-items:center; justify-content:space-between;
+      padding:14px 22px; gap:12px;
+      background: linear-gradient(180deg, #0b0f1ac0, #060914a0);
+      border-bottom:1px solid #1d2440;
+      box-shadow: var(--glow-1);
+      backdrop-filter: blur(10px);
+    }
+    footer{
+      border-top:1px solid #1d2440; border-bottom:none; margin-top:30px;
+      box-shadow: none; background: linear-gradient(0deg, #0b0f1ac0, #060914a0);
+    }
+    .brand{
+      display:flex; align-items:center; gap:12px; letter-spacing:.1em;
+      font-weight:700; color:var(--txt);
+      text-shadow: 0 0 8px #1ef2ff;
+    }
+    .logo{
+      width:38px; height:38px; border-radius:50%;
+      display:grid; place-items:center;
+      color:#012; background: radial-gradient(#1ef2ff, #00364a);
+      box-shadow: var(--glow-1);
+      font-weight:900;
+    }
+    .meta{
+      font-size:.9rem; color:var(--muted);
+    }
+
+    main{
+      max-width:1200px; margin:24px auto; padding:0 16px;
+    }
+
+    /* Console layout */
+    .console{
+      display:grid; gap:16px;
+      grid-template-columns: 1.4fr .8fr;
+    }
+    @media (max-width: 980px){
+      .console{ grid-template-columns: 1fr; }
+    }
+
+    /* PLAYER PANEL */
+    .panel{
+      background:linear-gradient(180deg, var(--glass), transparent 120%);
+      border:1px solid #1d2440;
+      border-radius: var(--radius);
+      padding:14px;
+      box-shadow: var(--glow-2);
+      position:relative;
+      overflow:hidden;
+    }
+    .panel:before{
+      content:"";
+      position:absolute; inset:-2px;
+      background: conic-gradient(from 180deg at 50% 50%, #1ef2ff22, transparent 30%, #9a58ff22 60%, transparent 80%);
+      filter: blur(18px); opacity:.5; pointer-events:none;
+      z-index:0;
+    }
+
+    .panel-title{
+      display:flex; align-items:center; justify-content:space-between;
+      margin-bottom:10px; position:relative; z-index:1;
+    }
+    .panel-title h2{
+      margin:0; font-weight:800; letter-spacing:.06em;
+      font-size:1.05rem; color:#e3f6ff;
+    }
+    .chip{
+      font-size:.75rem; color:#001;
+      padding:5px 10px; border-radius:999px;
+      background: linear-gradient(90deg, #1ef2ff, #9a58ff);
+      box-shadow: 0 0 .8rem #1ef2ff88;
+      font-weight:700;
+    }
+
+    .viewport{
+      position:relative; z-index:1;
+      border-radius:12px;
+      background: radial-gradient(140% 140% at 50% 0%, #0a0f2a 0%, #070a1a 65%, #03040b 95%);
+      outline:1px solid #24305a;
+      overflow:hidden;
+      box-shadow: inset 0 0 30px #1ef2ff22;
+    }
+
+    /* The actual YouTube IFrame goes here */
+    .yt-wrap{
+      position:relative; aspect-ratio: 16/9; width:100%;
+      isolation:isolate;
+    }
+    #player{ position:absolute; inset:0; width:100%; height:100%; border:0; }
+
+    /* HUD overlays over the video */
+    .hud-grid{
+      position:absolute; inset:0; pointer-events:none; z-index:3;
+      background-image:
+        linear-gradient(transparent 95%, #1ef2ff22 95%),
+        linear-gradient(90deg, transparent 95%, #9a58ff22 95%);
+      background-size: 26px 26px, 26px 26px;
+      mask: linear-gradient(transparent, #000 30% 70%, transparent);
+      mix-blend-mode: screen;
+    }
+
+    .status-lights{
+      position:absolute; top:8px; right:8px; display:flex; gap:8px; z-index:4;
+    }
+    .light{
+      width:10px; height:10px; border-radius:50%;
+      box-shadow: 0 0 12px currentColor;
+      animation: blink 1.6s infinite steps(2, jump-none);
+    }
+    .light.play{ color: var(--good); }
+    .light.load{ color: var(--warn); animation-duration: .8s; }
+    .light.err{ color: var(--hot); animation-duration: .4s; }
+    @keyframes blink { 50%{ filter:brightness(.3) } }
+
+    /* Control bar (alien runes) */
+    .controls{
+      display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+      padding:10px; margin-top:10px; border-radius:12px;
+      background: linear-gradient(180deg, #040717, #0a0e22);
+      border: 1px solid #213062; box-shadow: inset 0 0 30px #1ef2ff10;
+    }
+    .rune{
+      position:relative;
+      border:none; border-radius:12px; padding:10px 14px;
+      font-size:20px; line-height:1;
+      color:#e8faff; background: radial-gradient(120% 180% at 50% -20%, #102e3a, #151535);
+      box-shadow: 0 0 12px #1ef2ff66, inset 0 0 22px #9a58ff26;
+      cursor:pointer; user-select:none; outline: none;
+      transition: transform .08s ease;
+    }
+    .rune:active{ transform: translateY(1px) scale(.98); }
+    .rune[data-tip]:hover:after{
+      content: attr(data-tip);
+      position:absolute; left:50%; transform:translateX(-50%); bottom:calc(100% + 8px);
+      white-space:nowrap; background:#000a; color:#eaf8ff; padding:6px 8px;
+      border:1px solid #224; border-radius:6px; font-size:.75rem;
+      backdrop-filter: blur(3px);
+    }
+    /* Rune glyph style (using shapes + runic-like unicode) */
+    .r{ letter-spacing:.08em; text-shadow: 0 0 8px #1ef2ff, 0 0 12px #9a58ff; }
+    .r.play::before{ content:"ᚠᚢ"; }      /* looks alien */
+    .r.pause::before{ content:"◼◼"; }
+    .r.prev::before{ content:"⫷"; }
+    .r.next::before{ content:"⫸"; }
+    .r.mute::before{ content:"ᚦ"; }
+    .r.volp::before{ content:"△"; }
+    .r.volm::before{ content:"▽"; }
+    .r.seekb::before{ content:"↶"; }
+    .r.seekf::before{ content:"↷"; }
+
+    /* Gauges column */
+    .gauges{
+      display:grid; gap:12px;
+      grid-template-columns: repeat(2, 1fr);
+    }
+    @media (max-width: 540px){ .gauges{ grid-template-columns: 1fr; } }
+
+    .gauge{
+      position:relative; padding:14px; border-radius:14px;
+      background: linear-gradient(180deg, #070b17, #0a0e22);
+      border:1px solid #1f2852; overflow:hidden;
+    }
+    .g-title{ font-size:.8rem; color:var(--muted); letter-spacing:.1em; margin-bottom:6px; }
+
+    .radial{
+      width:100%; aspect-ratio:1/1; border-radius:50%;
+      background:
+        conic-gradient(var(--line) var(--pct, 0%), #1a2244 0),
+        radial-gradient(closest-side, #0b1024 70%, transparent 71% 100%),
+        radial-gradient(closest-side, #0e1226, #03050e);
+      box-shadow: inset 0 0 40px #1ef2ff20;
+      position:relative;
+    }
+    .radial:after{
+      content: attr(data-label);
+      position:absolute; inset:auto 0 45% 0;
+      text-align:center; color:#e8faff; font-weight:800; letter-spacing:.12em;
+      text-shadow: 0 0 10px #1ef2ff;
+    }
+    .bar{
+      height:12px; border-radius:999px;
+      background: linear-gradient(90deg, var(--good), var(--warn), var(--hot));
+      filter: saturate(1.2) brightness(.95);
+      box-shadow: inset 0 0 10px #000, 0 0 14px #9a58ff55;
+      position:relative; overflow:hidden;
+    }
+    .bar > span{
+      display:block; height:100%; width:var(--pct, 0%);
+      background: linear-gradient(90deg, #1ef2ff, #9a58ff);
+      box-shadow: 0 0 18px #1ef2ffaa;
+    }
+
+    /* Oscilloscope */
+    .scope{
+      height:120px; border-radius:10px; background:#02040b; border:1px solid #1e2442;
+      overflow:hidden; position:relative;
+    }
+    canvas#scope{ width:100%; height:100%; display:block; }
+
+    /* AI Chat panel */
+    .ai{
+      margin-top:14px; display:grid; gap:10px;
+    }
+    .ai .row{ display:flex; gap:10px; }
+    .ai input, .ai button{
+      border-radius:10px; border:1px solid #1f2d55; background:#0a0e22; color:#eaf7ff;
+      padding:10px 12px; font-size:0.95rem;
+    }
+    .ai button{
+      cursor:pointer; box-shadow: 0 0 10px #1ef2ff55;
+    }
+    .ai-log{
+      max-height:160px; overflow:auto; padding:10px; border-radius:10px;
+      border:1px solid #1e2a50; background:#05081a;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size:.9rem;
+    }
+    .ai-log b{ color:#9a58ff; }
+
+    /* Footer */
+    .foot-grid{
+      display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
+      width:100%;
+    }
+    .links a{ color:#9fd8ff; text-decoration:none; margin-right:14px; }
+    .links a:hover{ color:#ffd7ff; text-shadow: 0 0 6px #ffd7ff; }
+
+    /* Subtle float for the viewport to feel alive */
+    .floaty { animation: floaty 8s ease-in-out infinite; }
+    @keyframes floaty { 50%{ transform: translateY(-4px) } }
+  </style>
+</head>
+<body>
+  <!-- drifting starfield -->
+  <div class="stars"></div>
+
+  <header>
+    <div class="brand">
+      <div class="logo">🛸</div>
+      <div>
+        <div><img src="https://images.cooltext.com/5741297.png" width="215" height="40" alt="INTERFACE CONSOLE" /></div>
+        <div class="meta"><img src="https://images.cooltext.com/5741315.png" width="112" height="33" alt="Status:" /> <span id="status"><img src="https://images.cooltext.com/5741317.png" width="173" height="40" alt="Booting...." /></span></div>
+      </div>
+    </div>
+    <div class="meta">Local Time: <span id="clock">--:--:--</span></div>
+  </header>
+
+  <main>
+    <div class="console">
+      <!-- LEFT: PLAYER + CONTROLS -->
+      <section class="panel">
+        <div class="panel-title">
+          <h2>Transmission Viewport // Playlist Interface</h2>
+          <span class="chip">DOC 911</span>
+        </div>
+
+        <div class="viewport floaty">
+          <div class="yt-wrap">
+            <!-- The YT API will replace this div with an IFrame player -->
+            <div id="player" title="YouTube Playlist Player"></div>
+
+            <!-- HUD grid overlay -->
+            <div class="hud-grid" aria-hidden="true"></div>
+
+            <!-- STATUS LIGHTS -->
+            <div class="status-lights" aria-hidden="true">
+              <div class="light load" id="light-load" title="Loading"></div>
+              <div class="light play" id="light-play" title="Playing"></div>
+              <div class="light err"  id="light-err"  title="Error"></div>
+            </div>
+          </div>
+
+          <!-- ALIEN CONTROLS -->
+          <div class="controls" role="group" aria-label="Alien Transport Controls">
+            <button class="rune r prev"  data-action="prev"  data-tip="Previous in playlist" aria-label="Previous"></button>
+            <button class="rune r play"  data-action="play"  data-tip="Play" aria-label="Play"></button>
+            <button class="rune r pause" data-action="pause" data-tip="Pause" aria-label="Pause"></button>
+            <button class="rune r next"  data-action="next"  data-tip="Next in playlist" aria-label="Next"></button>
+            <button class="rune r mute"  data-action="mute"  data-tip="Mute/Unmute" aria-label="Mute"></button>
+            <button class="rune r volm"  data-action="vol-"  data-tip="Volume Down" aria-label="Volume Down"></button>
+            <button class="rune r volp"  data-action="vol+"  data-tip="Volume Up" aria-label="Volume Up"></button>
+            <button class="rune r seekb" data-action="seek-" data-tip="Seek -10s" aria-label="Seek back"></button>
+            <button class="rune r seekf" data-action="seek+" data-tip="Seek +10s" aria-label="Seek forward"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: GAUGES + SCOPE + AI CHAT -->
+      <aside class="panel">
+        <div class="panel-title">
+          <h2>Telemetrics // Signal Diagnostics</h2>
+          <span class="chip">v1.0</span>
+        </div>
+
+        <div class="gauges">
+          <!-- Radial gauge = progress -->
+          <div class="gauge">
+            <div class="g-title">Playback Progress</div>
+            <div class="radial" id="g-progress" data-label="0%"></div>
+          </div>
+
+          <!-- Radial gauge = volume -->
+          <div class="gauge">
+            <div class="g-title">Volume Field</div>
+            <div class="radial" id="g-volume" data-label="0%"></div>
+          </div>
+
+          <!-- Bar gauge = buffer -->
+          <div class="gauge">
+            <div class="g-title">Buffer Saturation</div>
+            <div class="bar"><span id="g-buffer" style="--pct:0%"></span></div>
+          </div>
+
+          <!-- Bar gauge = CPU-ish activity (fake fun meter) -->
+          <div class="gauge">
+            <div class="g-title">Quantum Flux (viz)</div>
+            <div class="bar"><span id="g-flux" style="--pct:0%"></span></div>
+          </div>
+        </div>
+
+        <!-- Oscilloscope -->
+        <div class="gauge" style="margin-top:12px">
+          <div class="g-title">Spectral Scope</div>
+          <div class="scope"><canvas id="scope"></canvas></div>
+        </div>
+
+        <!-- Simple "AI" operator chat -->
+        <div class="ai">
+          <div class="g-title">Console Oracle</div>
+          <div class="ai-log" id="ai-log" aria-live="polite"></div>
+          <div class="row">
+            <input id="ai-input" placeholder="Type a command… (e.g., 'next', 'mute', 'how long left?')" />
+            <button id="ai-send">Transmit</button>
+            <button id="ai-voice">🔈 Voice</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer>
+    <div class="foot-grid">
+      <div class="links">
+        <!-- footer placeholders -->
+        <a href="#">About</a>
+        <a href="#">Projects</a>
+        <a href="#">Contact</a>
+        <a href="#">YouTube</a>
+      </div>
+      <div class="meta">© <span id="year"></span> <img src="https://images.cooltext.com/5741320.png" width="280" height="36" alt="ALIEN_CONSOLE_0001" /></div>
+    </div>
+  </footer>
+
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+
+  <script>
+  /* ============================
+     UTILITIES & GLOBAL STATE
+     ============================ */
+  const $ = sel => document.querySelector(sel);
+  const log = (...args) => console.log("[ALIEN]", ...args);
+
+  const ui = {
+    clock: $('#clock'),
+    year: $('#year'),
+    status: $('#status'),
+    lightLoad: $('#light-load'),
+    lightPlay: $('#light-play'),
+    lightErr:  $('#light-err'),
+    gProgress: $('#g-progress'),
+    gVolume:   $('#g-volume'),
+    gBuffer:   $('#g-buffer'),
+    gFlux:     $('#g-flux'),
+    scope:     $('#scope'),
+    aiLog:     $('#ai-log'),
+    aiInput:   $('#ai-input'),
+    aiSend:    $('#ai-send'),
+    aiVoice:   $('#ai-voice'),
+  };
+
+  let player = null;
+  let playerReady = false;
+  let lastError = null;
+
+  /* Clock + year */
+  function tickClock(){
+    const d = new Date();
+    ui.clock.textContent = d.toLocaleTimeString();
+    ui.year.textContent = d.getFullYear();
+  }
+  setInterval(tickClock, 1000); tickClock();
+
+  /* Speech Synthesis (talking console) */
+  function speak(text){
+    try{
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.02; u.pitch = 1.05; u.volume = 0.95;
+      const voices = speechSynthesis.getVoices();
+      const nice = voices.find(v => /en/i.test(v.lang) && /female/i.test(v.name)) || voices[0];
+      if(nice) u.voice = nice;
+      speechSynthesis.cancel(); // stop overlaps
+      speechSynthesis.speak(u);
+    }catch(e){ /* ignore speech errors */ }
+  }
+
+  /* ============================
+     YOUTUBE PLAYER
+     ============================ */
+  // 1) Injected callback that YT API calls when it’s ready:
+  window.onYouTubeIframeAPIReady = function(){
+    // IMPORTANT: replace PLAYLIST_ID_HERE with your ID.
+    // Example: list: 'PLrYD4SJlktuJdY0rvmaR4LxPgK1WoH0RB&si=PH16wWR0uDrzku8u'
+    const playlistId='PLrYD4SJlktuJdY0rvmaR4LxPgK1WoH0RB';
+
+
+
+
+
+    player = new YT.Player('player', {
+      width: '100%',
+      height: '100%',
+      playerVars: {
+        listType: 'playlist',
+        list: playlistId,
+        controls: 0,         // hide native controls (we use custom)
+        modestbranding: 1,
+        rel: 0,
+        color: 'white',
+        iv_load_policy: 3,
+      },
+      events: {
+        onReady: onReady,
+        onStateChange: onStateChange,
+        onError: onError
+      }
+    });
+  };
+
+  function onReady(){
+    playerReady = true;
+    ui.status.textContent = 'Ready';
+    ui.lightLoad.style.filter = "grayscale(1) brightness(.5)";
+    speak('Alien console online. Playlist ready.');
+    // Start updating gauges
+    requestAnimationFrame(updateGauges);
+  }
+
+  function onStateChange(e){
+    const YTS = YT.PlayerState;
+    switch(e.data){
+      case YTS.UNSTARTED: ui.status.textContent = 'Unstarted'; break;
+      case YTS.ENDED:     ui.status.textContent = 'Ended'; speak('Track ended. Advancing.'); break;
+      case YTS.PLAYING:   ui.status.textContent = 'Playing'; ui.lightPlay.style.filter = ""; speak('Playback engaged.'); break;
+      case YTS.PAUSED:    ui.status.textContent = 'Paused'; speak('Playback paused.'); break;
+      case YTS.BUFFERING: ui.status.textContent = 'Buffering…'; ui.lightLoad.style.filter = ""; break;
+      case YTS.CUED:      ui.status.textContent = 'Cued'; break;
+    }
+  }
+
+  function onError(err){
+    lastError = err.data;
+    ui.status.textContent = 'Error '+ err.data;
+    ui.lightErr.style.filter = "";
+    speak('Anomaly detected in the transmission.');
+  }
+
+  /* ============================
+     CONTROLS (Runes)
+     ============================ */
+  function bindControls(){
+    document.querySelectorAll('.rune').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        if(!playerReady) return;
+        const a = btn.dataset.action;
+        try{
+          if(a==='play') player.playVideo();
+          if(a==='pause') player.pauseVideo();
+          if(a==='prev') player.previousVideo();
+          if(a==='next') player.nextVideo();
+          if(a==='mute') player.isMuted() ? player.unMute() : player.mute();
+          if(a==='vol+') player.setVolume(Math.min(100, player.getVolume()+10));
+          if(a==='vol-') player.setVolume(Math.max(0, player.getVolume()-10));
+          if(a==='seek+') player.seekTo(player.getCurrentTime()+10, true);
+          if(a==='seek-') player.seekTo(Math.max(0, player.getCurrentTime()-10), true);
+        }catch(e){ /* ignore */ }
+      });
+    });
+  }
+  bindControls();
+
+  /* ============================
+     GAUGES + METERS + SCOPE
+     ============================ */
+  // Resize canvas to CSS pixels
+  function fitCanvas(c){
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const rect = c.getBoundingClientRect();
+    c.width = Math.floor(rect.width * dpr);
+    c.height = Math.floor(rect.height * dpr);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    return ctx;
+  }
+  let scopeCtx = fitCanvas(ui.scope);
+  window.addEventListener('resize', ()=> scopeCtx = fitCanvas(ui.scope));
+
+  let t = 0;
+  function drawScope(){
+    const w = ui.scope.clientWidth;
+    const h = ui.scope.clientHeight;
+    scopeCtx.clearRect(0,0,w,h);
+    // neon grid
+    scopeCtx.strokeStyle = '#1ef2ff22';
+    scopeCtx.lineWidth = 1;
+    for(let x=0; x<w; x+=22){ scopeCtx.beginPath(); scopeCtx.moveTo(x,0); scopeCtx.lineTo(x,h); scopeCtx.stroke(); }
+    for(let y=0; y<h; y+=18){ scopeCtx.beginPath(); scopeCtx.moveTo(0,y); scopeCtx.lineTo(w,y); scopeCtx.stroke(); }
+    // waveform (synthetic)
+    scopeCtx.lineWidth = 2;
+    scopeCtx.strokeStyle = '#9a58ff';
+    scopeCtx.beginPath();
+    for(let x=0; x<w; x++){
+      const y = h/2 + Math.sin((x+t)/22)*18 + Math.sin((x+t)/7)*6;
+      if(x===0) scopeCtx.moveTo(x,y); else scopeCtx.lineTo(x,y);
+    }
+    scopeCtx.stroke();
+    // glowing dot
+    const gx = (t*2) % w;
+    const gy = h/2 + Math.sin((gx+t)/18)*18;
+    scopeCtx.fillStyle = '#1ef2ff';
+    scopeCtx.shadowColor = '#1ef2ff';
+    scopeCtx.shadowBlur = 12;
+    scopeCtx.beginPath(); scopeCtx.arc(gx,gy,3,0,Math.PI*2); scopeCtx.fill();
+    scopeCtx.shadowBlur = 0;
+    t += 2;
+  }
+
+  function pct(n){ return Math.max(0, Math.min(1, n)); }
+  function setRadial(el, p){
+    const pc = Math.round(p*100);
+    el.style.setProperty('--pct', (pc*3.6) + 'deg');
+    el.setAttribute('data-label', pc + '%');
+  }
+
+  function updateGauges(){
+    if(playerReady){
+      const dur = player.getDuration() || 0;
+      const cur = player.getCurrentTime() || 0;
+      const vol = (player.getVolume() || 0) / 100;
+
+      // progress radial
+      setRadial(ui.gProgress, dur ? cur/dur : 0);
+
+      // volume radial
+      setRadial(ui.gVolume, vol);
+
+      // buffer bar (approx via loaded fraction)
+      if(typeof player.getVideoLoadedFraction === 'function'){
+        const frac = pct(player.getVideoLoadedFraction() || 0);
+        ui.gBuffer.style.setProperty('--pct', Math.round(frac*100) + '%');
+      }
+
+      // fun flux meter (reacts to play/pause)
+      const isPlaying = player.getPlayerState && player.getPlayerState() === YT.PlayerState.PLAYING;
+      const flux = isPlaying ? (50 + 40*Math.sin(performance.now()/400)) : 8;
+      ui.gFlux.style.setProperty('--pct', Math.round(pct((flux)/100)*100) + '%');
+    }
+
+    drawScope();
+    requestAnimationFrame(updateGauges);
+  }
+
+  /* ============================
+     AI CONSOLE (toy chatbot)
+     ============================ */
+  function aiSay(txt){
+    const line = document.createElement('div');
+    line.innerHTML = `<b>AI:</b> ${txt}`;
+    ui.aiLog.appendChild(line);
+    ui.aiLog.scrollTop = ui.aiLog.scrollHeight;
+    speak(txt);
+  }
+  function userSay(txt){
+    const line = document.createElement('div');
+    line.innerHTML = `<b>You:</b> ${txt}`;
+    ui.aiLog.appendChild(line);
+    ui.aiLog.scrollTop = ui.aiLog.scrollHeight;
+  }
+  function aiHandle(cmd){
+    const c = cmd.trim().toLowerCase();
+
+    // control shortcuts
+    if(/^(play|resume)$/.test(c)){ player?.playVideo(); return aiSay('Initiating playback.'); }
+    if(/^(pause|hold|stop)$/.test(c)){ player?.pauseVideo(); return aiSay('Suspending transmission.'); }
+    if(/^(next|skip)$/.test(c)){ player?.nextVideo(); return aiSay('Advancing to next signal.'); }
+    if(/^(prev|previous|back)$/.test(c)){ player?.previousVideo(); return aiSay('Returning to prior channel.'); }
+    if(/^(mute|silence)$/.test(c)){ if(player){ player.isMuted()?player.unMute():player.mute(); } return aiSay('Toggling sonic veil.'); }
+    if(/^vol(ume)?\s*(\+|up|increase)$/.test(c)){ if(player){ player.setVolume(Math.min(100, player.getVolume()+10)); } return aiSay('Amplifying resonance by ten quanta.'); }
+    if(/^vol(ume)?\s*(-|down|decrease)$/.test(c)){ if(player){ player.setVolume(Math.max(0, player.getVolume()-10)); } return aiSay('Dampening resonance by ten quanta.'); }
+    if(/^(seek|jump)\s*(\+|forward)?/.test(c)){ if(player){ player.seekTo(player.getCurrentTime()+10, true); } return aiSay('Skipping ahead ten chronons.'); }
+    if(/^(seek|jump)\s*(-|back|rewind)/.test(c)){ if(player){ player.seekTo(Math.max(0, player.getCurrentTime()-10), true); } return aiSay('Retreating ten chronons.'); }
+
+    // Q&A style
+    if(/(how long left|\btime left\b|\bremaining\b)/.test(c)){
+      if(playerReady){
+        const left = Math.max(0,(player.getDuration()||0) - (player.getCurrentTime()||0));
+        return aiSay(`Approximately ${Math.ceil(left)} seconds remain in this emission.`);
+      }
+      return aiSay('Awaiting telemetry lock; cannot estimate time remaining.');
+    }
+
+    // Default flavor text
+    const lines = [
+      'Console listening. Issue your directive.',
+      'Entropy nominal. Flux stable. Proceed.',
+      'I translate rune to action. Your move.',
+      'Starlight latency minimal. Response immediate.',
+    ];
+    aiSay(lines[Math.floor(Math.random()*lines.length)]);
+  }
+
+  ui.aiSend.addEventListener('click', ()=>{
+    const val = ui.aiInput.value.trim();
+    if(!val) return;
+    userSay(val);
+    ui.aiInput.value = '';
+    aiHandle(val);
+  });
+  ui.aiInput.addEventListener('keydown', (e)=>{
+    if(e.key==='Enter'){ ui.aiSend.click(); }
+  });
+  ui.aiVoice.addEventListener('click', ()=>{
+    aiSay('Vocalizer active. I will narrate state changes.');
+  });
+
+  /* Kick a first line */
+  aiSay('Boot complete. Load your playlist and engage.');
+  </script>
+</body>
+</html>
